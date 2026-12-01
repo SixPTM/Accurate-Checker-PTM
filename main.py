@@ -2928,7 +2928,7 @@ Tools background (hasilnya dikirim otomatis ke Telegram setelah selesai, beri ta
 - penjualan_sales_per_bulan: untuk TIAP sales, RINCIAN penjualan TIAP BULAN (Jan berapa, Feb berapa, ... + total). WAJIB pakai ini untuk 'penjualan setiap sales per bulan', 'sales Caca tiap bulan berapa', 'rincian bulanan tiap sales', 'penjualan masing-masing sales Januari sampai Juni per bulan'. Kalau user sebut nama sales tertentu isi nama_sales, kalau tidak tampilkan semua. Beda dari sales_tinggi_rendah_per_bulan (cuma 2 bulan ekstrem) dan get_rata_sales_per_bulan (cuma rata-rata).
 - komisi_sales: hitung KOMISI per sales satu bulan (RINGKAS: tiap sales → omset dibayar → komisi → total). Dari invoice LUNAS PENUH berdasarkan tanggal bayar (uang masuk), termasuk invoice bulan lalu yang baru lunas. Komisi BERTINGKAT per lapisan: 0-50jt=0%, 50-100jt=0,25%, 100-200jt=0,5%, di atas 200jt=0,75%. Otomatis kecualikan tanpa sales / karyawan (…PTM) / Six Pratama. WAJIB pakai tool ini SENDIRI untuk SEMUA pertanyaan komisi ('hitung komisi sales', 'komisi sales Oktober', 'berapa komisi tiap sales'). DILARANG memanggil rekap_bayar_sales, get_sales_per_salesman, atau tool lain bersamaan untuk pertanyaan komisi — komisi_sales sudah cukup sendiri. Panggil HANYA SATU tool ini.
 - cek_perubahan_rentang: cek PERUBAHAN piutang & bukti dalam rentang tanggal — invoice yang DIBAYAR LUNAS + bukti yang DI-UPLOAD dalam rentang itu. WAJIB pakai untuk 'perubahan dari Jumat sampai hari ini', 'siapa saja yang sudah bayar dari tanggal X ke Y', 'apa yang berubah beberapa hari terakhir', 'pembayaran dan bukti antara tanggal ...'. Isi date_from & date_to sesuai rentang yang user sebut (mis. Jumat kemarin = tanggalnya, sampai hari ini). Bisa untuk tanggal ke belakang.
-- rekap_customer_bulan: rekap LENGKAP 1 customer 1 bulan (invoice dibuat bulan itu): total invoice, lunas vs piutang, berapa sudah ada bukti + cek nominal bukti borongan. WAJIB pakai tool ini SENDIRI untuk 'rekap printiva oktober', 'berapa invoice dan bukti customer X bulan Y', 'total invoice dan bukti bayar [customer] [bulan]'. JANGAN panggil get_piutang_customer + rekap_transfer_bukti terpisah. PENTING soal BULAN: kalau user TIDAK menyebut bulan dengan jelas (cuma sebut nama customer tanpa bulan), JANGAN asal pakai bulan sekarang — TANYA DULU ke user 'bulan apa yang mau dicek?'. Kalau user sebut bulan (mis. 'Oktober'), pakai bulan ITU persis: date_from=01/<bulan>/<tahun>, date_to=akhir bulan itu. Jangan pernah ganti ke bulan lain.
+- rekap_customer_bulan: rekap LENGKAP 1 customer 1 bulan (invoice dibuat bulan itu): total invoice, lunas vs piutang, berapa sudah ada bukti + cek nominal bukti borongan, DAN otomatis mengirim DAFTAR nomor invoice yang lunas-belum-ada-bukti SERTA daftar piutang. WAJIB pakai tool ini SENDIRI untuk 'rekap printiva oktober', 'berapa invoice dan bukti customer X bulan Y', 'total invoice dan bukti bayar [customer] [bulan]', DAN untuk follow-up seperti 'yang belum ada bukti yang mana', 'detailin invoice yang belum bayar [customer]' — cukup panggil ULANG tool ini dengan customer+bulan yang sama; tool sudah mengirim daftar rincinya. JANGAN pernah memakai tool bukti_belum_ada_per_sales atau rekap global untuk menjawab pertanyaan tentang SATU customer — itu akan salah (semua customer, bulan salah). PENTING soal BULAN: kalau user TIDAK menyebut bulan dengan jelas, TANYA DULU; kalau user sudah sebut bulan di pertanyaan SEBELUMNYA (mis. tadi bahas 'Diri Care Oktober' lalu tanya 'yang mana'), pakai customer+bulan dari konteks itu, JANGAN ganti. Kalau user sebut bulan (mis. 'Oktober'), pakai bulan ITU persis: date_from=01/<bulan>/<tahun>, date_to=akhir bulan itu.
 - get_piutang_summary: total piutang (2-3 menit)
 - get_low_stock: produk yang stoknya menipis di bawah ambang batas (perlu sebut kategori produk)
 - get_overdue_customers: customer yang nunggak lewat jatuh tempo > sekian hari
@@ -4657,6 +4657,34 @@ def tool_rekap_customer_bulan(host, chat_id, nama_customer, date_from, date_to, 
                     print(f"[REKAP CUST NOMINAL] {e}")
             msg += "\n_Piutang berdasarkan status invoice; bukti dari nama file di Drive (termasuk bukti borongan 'NAMA BULANTAHUN')._"
             send_message(chat_id, msg)
+
+            # Kirim DAFTAR invoice lunas-belum-ada-bukti (langsung, tanpa perlu ditanya lagi)
+            if lunas_tanpa_bukti:
+                urut = sorted(lunas_tanpa_bukti, key=lambda x: x.get("nilai", 0), reverse=True)
+                baris = [f"❗ *{nama_tampil} — {len(urut)} invoice lunas BELUM ada bukti ({judul}):*"]
+                for x in urut:
+                    baris.append(f"• {x.get('number','?')} | Rp {x.get('nilai',0):,.0f}")
+                buff = []
+                for b in baris:
+                    buff.append(b)
+                    if len(buff) >= 41:
+                        send_message(chat_id, "\n".join(buff)); buff = ["(lanjutan)"]
+                if len(buff) > 1:
+                    send_message(chat_id, "\n".join(buff))
+
+            # Kirim daftar PIUTANG (belum bayar) juga kalau ada
+            if piutang_list:
+                urutp = sorted(piutang_list, key=lambda x: x.get("nilai", 0), reverse=True)
+                barisp = [f"⏳ *{nama_tampil} — {len(urutp)} invoice PIUTANG/belum bayar ({judul}):*"]
+                for x in urutp:
+                    barisp.append(f"• {x.get('number','?')} | Rp {x.get('nilai',0):,.0f}")
+                buff = []
+                for b in barisp:
+                    buff.append(b)
+                    if len(buff) >= 41:
+                        send_message(chat_id, "\n".join(buff)); buff = ["(lanjutan)"]
+                if len(buff) > 1:
+                    send_message(chat_id, "\n".join(buff))
         except Exception as e:
             send_message(chat_id, f"❌ Gagal rekap customer: {str(e)[:150]}")
             print(f"[REKAP CUSTOMER BULAN ERROR] {e}")
