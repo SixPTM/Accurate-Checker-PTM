@@ -4517,7 +4517,19 @@ def tool_rekap_customer_bulan(host, chat_id, nama_customer, date_from, date_to, 
                     _t.sleep(0.5 * (attempt + 1))
                 if detail is None: return
                 cust = _resolve_customer_name(detail)
-                if kw not in (cust or "").lower():
+                # Pencocokan fleksibel: cocok kalau keyword utuh ada sebagai substring,
+                # ATAU semua kata keyword muncul di nama customer (urutan bebas),
+                # ATAU versi tanpa-spasi cocok (mis. 'diri care' vs 'Diricare').
+                cust_l = (cust or "").lower()
+                cust_nospace = cust_l.replace(" ", "")
+                kw_nospace = kw.replace(" ", "")
+                kw_kata = kw.split()
+                cocok_nama = (
+                    kw in cust_l
+                    or (kw_nospace and kw_nospace in cust_nospace)
+                    or (kw_kata and all(k in cust_l for k in kw_kata))
+                )
+                if not cocok_nama:
                     return  # bukan customer yang dicari
                 st = (detail.get("statusName") or "").upper()
                 lunas = ("LUNAS" in st or "PAID" in st or "CLOSE" in st)
