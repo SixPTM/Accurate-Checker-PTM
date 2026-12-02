@@ -8366,6 +8366,56 @@ def route_status_tagihan():
     return flask.jsonify(_PM_SINKRON_STATUS)
 
 
+@app.route("/debug-bukti", methods=["GET"])
+def route_debug_bukti():
+    """Debug: cek apakah nomor-nomor invoice ada buktinya di Drive, tampilkan nama file
+    yang memuatnya. Pakai: /debug-bukti?numbers=SI.2026.10.00347,SI.2026.10.01022"""
+    import flask, re as _re
+    numbers = [n.strip().upper() for n in request.args.get("numbers", "").split(",") if n.strip()]
+    if not numbers:
+        return flask.jsonify({"error": "kasih ?numbers=SI....,SI...."}), 400
+    try:
+        token = get_drive_token()
+        pola = _re.compile(r"SI\.\d{4}\.\d{2}\.\d+", _re.IGNORECASE)
+        # kumpulkan map: nomor -> list nama file yang memuatnya
+        peta = {}
+        semua_file_contoh = []
+        def daftar(folder_id):
+            pt = None
+            while True:
+                params = {"q": f"'{folder_id}' in parents and trashed=false",
+                          "fields": "nextPageToken,files(id,name,mimeType)", "pageSize": 1000,
+                          "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+                if pt: params["pageToken"] = pt
+                rs = requests.get("https://www.googleapis.com/drive/v3/files",
+                    headers={"Authorization": f"Bearer {token}"}, params=params, timeout=30)
+                ds = rs.json()
+                for x in ds.get("files", []):
+                    if x.get("mimeType") == "application/vnd.google-apps.folder":
+                        daftar(x["id"]); continue
+                    nama = x.get("name", "")
+                    found = [m.upper() for m in pola.findall(nama)]
+                    for fn in found:
+                        peta.setdefault(fn, []).append(nama)
+                    if len(semua_file_contoh) < 30:
+                        semua_file_contoh.append(nama)
+                pt = ds.get("nextPageToken")
+                if not pt: break
+        daftar(GDRIVE_FOLDER_ID)
+        hasil = {}
+        for n in numbers:
+            hasil[n] = peta.get(n, [])
+        ketemu = sum(1 for n in numbers if hasil[n])
+        return flask.jsonify({
+            "dicari": numbers,
+            "ketemu": ketemu, "tidak_ketemu": len(numbers) - ketemu,
+            "detail": hasil,
+            "contoh_nama_file_di_drive": semua_file_contoh,
+        })
+    except Exception as e:
+        return flask.jsonify({"error": str(e)[:300]}), 500
+
+
 @app.route("/debug-metode", methods=["GET"])
 def route_debug_metode():
     """Debug: lihat receiptHistory & metode pembayaran satu invoice (by number).
