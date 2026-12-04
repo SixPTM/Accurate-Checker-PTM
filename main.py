@@ -2454,7 +2454,7 @@ TOOLS = [
     },
     {
         "name": "komisi_sales",
-        "description": "Hitung KOMISI per sales berdasarkan TANGGAL PEMBAYARAN (uang masuk) dalam satu bulan. Invoice yang LUNAS PENUH (nilai invoice penuh, apapun metode bayarnya) dan dibayarnya di bulan itu masuk komisi — TERMASUK invoice bulan sebelumnya yang baru lunas bulan ini. Komisi BERTINGKAT per lapisan omset: 0–50jt=0%, 50–100jt=0,25%, 100–200jt=0,5%, di atas 200jt=0,75% (tiap lapisan dihitung sendiri lalu dijumlah, bukan flat). Otomatis MENGECUALIKAN invoice tanpa nama sales, karyawan (…PTM), dan Six Pratama. Hasilnya RINGKAS: tiap sales → omset dibayar → komisi → total. WAJIB pakai tool ini SENDIRI untuk pertanyaan apa pun soal komisi ('hitung komisi sales', 'komisi per sales bulan ini', 'berapa komisi masing-masing sales', 'komisi sales oktober dari yang lunas'). JANGAN panggil rekap_bayar_sales atau tool rekap lain bersamaan — tool ini sudah cukup sendiri; memanggil rekap_bayar_sales malah menghasilkan daftar invoice panjang yang tidak diinginkan. Background beberapa menit (cek pembayaran tiap invoice), hasil ke Telegram.",
+        "description": "Hitung KOMISI per sales untuk invoice yang DIBUAT di bulan itu DAN LUNAS di bulan itu juga (berlaku mulai Nov 2026). Invoice yang dibuat bulan itu tapi baru lunas bulan berikutnya TIDAK masuk (akan masuk komisi bulan pelunasannya). Invoice belum lunas tidak dapat komisi. Komisi BERTINGKAT per lapisan omset: 0–50jt=0%, 50–100jt=0,25%, 100–200jt=0,5%, di atas 200jt=0,75% (tiap lapisan dihitung sendiri lalu dijumlah). Otomatis MENGECUALIKAN invoice tanpa nama sales, karyawan (…PTM), dan Six Pratama. Hasilnya RINGKAS: tiap sales → omset lunas → komisi. WAJIB pakai tool ini SENDIRI untuk pertanyaan apa pun soal komisi ('hitung komisi sales', 'komisi per sales bulan ini', 'berapa komisi masing-masing sales'). JANGAN panggil rekap_bayar_sales atau tool rekap lain bersamaan. Background beberapa menit, hasil ke Telegram.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -4138,12 +4138,11 @@ def tool_komisi_sales(host, chat_id, date_from, date_to, label=""):
                 send_message(chat_id, "❌ Tanggal tidak valid.")
                 return
 
-            # Rentang invoice DIPERLUAS 4 bulan ke belakang: invoice lama yang baru lunas
-            # bulan ini ikut terbaca. (dibayar bln ini, tapi invoice-nya bisa bulan2 lalu)
-            bulan_mundur = 4
-            y = d_awal.year; m = d_awal.month - bulan_mundur
-            while m <= 0: m += 12; y -= 1
-            from_lebar = f"01/{m:02d}/{y}"
+            # Komisi = invoice yang DIBUAT di bulan target DAN lunasnya di bulan target juga.
+            # (Mulai berlaku Nov 2026.) Jadi cukup ambil invoice bulan target saja — tidak
+            # perlu mundur ke bulan sebelumnya. Ini jauh lebih cepat (tidak 7000+ invoice).
+            # Logika "dibayar di bulan target" tetap dicek di bawah (lihat d_awal<=tgl_bayar<=d_akhir).
+            from_lebar = date_from
             to_lebar = date_to
 
             # 1. Ambil invoice rentang lebar (butuh id + status; nilai & detail dari detail)
@@ -4189,7 +4188,7 @@ def tool_komisi_sales(host, chat_id, date_from, date_to, label=""):
                 send_message(chat_id, f"Tidak ada invoice lunas di rentang pengecekan untuk {label or (date_from + ' - ' + date_to)}.")
                 return
 
-            send_message(chat_id, f"⏳ Cek {len(lunas_ids)} invoice lunas (termasuk bulan sebelumnya) untuk komisi berdasarkan tanggal bayar... bisa beberapa menit.")
+            send_message(chat_id, f"⏳ Cek {len(lunas_ids)} invoice lunas bulan ini untuk komisi (invoice dibuat & lunas di bulan yang sama)... bisa beberapa menit.")
 
             # 2. Buka detail tiap invoice lunas: baca tanggal bayar (receiptHistory) + sales + nilai
             lock = threading.Lock()
