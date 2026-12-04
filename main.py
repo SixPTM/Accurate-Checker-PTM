@@ -4475,11 +4475,13 @@ def tool_rekap_customer_bulan(host, chat_id, nama_customer, date_from, date_to, 
                 send_message(chat_id, "❌ Sebutkan nama customer.")
                 return
 
-            # 1. Ambil semua invoice periode (tanggal invoice dalam rentang)
+            # 1. Ambil invoice periode — PAKAI filter.keywords=nama customer supaya Accurate
+            #    langsung saring di server (jauh lebih sedikit & cepat, tidak buka ribuan detail).
             all_inv = []
             page = 1
             while True:
                 params = {"fields": "id,number,statusName,transDate", "sp.pageSize": 200, "sp.page": page,
+                    "filter.keywords": nama_customer,
                     "filter.transDate.op": "BETWEEN", "filter.transDate.val[0]": date_from, "filter.transDate.val[1]": date_to}
                 data = None
                 for attempt in range(4):
@@ -4494,8 +4496,28 @@ def tool_rekap_customer_bulan(host, chat_id, nama_customer, date_from, date_to, 
                 if page >= sp.get("pageCount", 1): break
                 page += 1
 
+            # Fallback: kalau keywords tidak mengembalikan apa-apa (mis. ejaan beda), ambil semua
+            # invoice bulan itu lalu saring manual (lambat tapi jarang terpakai).
             if not all_inv:
-                send_message(chat_id, f"Tidak ada invoice di {label or (date_from + ' - ' + date_to)}.")
+                page = 1
+                while True:
+                    params = {"fields": "id,number,statusName,transDate", "sp.pageSize": 200, "sp.page": page,
+                        "filter.transDate.op": "BETWEEN", "filter.transDate.val[0]": date_from, "filter.transDate.val[1]": date_to}
+                    data = None
+                    for attempt in range(4):
+                        try:
+                            r = requests.get(f"{h}/accurate/api/sales-invoice/list.do",
+                                headers=accurate_headers(), params=params, timeout=45)
+                            data = r.json(); break
+                        except Exception: _t.sleep(2 * (attempt + 1))
+                    if data is None or not data.get("s"): break
+                    all_inv.extend(data.get("d", []))
+                    sp = data.get("sp", {})
+                    if page >= sp.get("pageCount", 1): break
+                    page += 1
+
+            if not all_inv:
+                send_message(chat_id, f"Tidak ada invoice customer '{nama_customer}' di {label or (date_from + ' - ' + date_to)}.")
                 return
 
             send_message(chat_id, f"⏳ Mengecek invoice '{nama_customer}' di {label or (date_from+'-'+date_to)}... (buka detail tiap invoice)")
