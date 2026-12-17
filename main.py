@@ -8103,7 +8103,7 @@ def _hitung_piutang_bukti_rows():
                 "umur": umur if umur is not None else "",
             })
 
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(cek_piutang, open_inv))
 
     # ---- 2. LUNAS bulan ini tapi belum ada bukti ----
@@ -8172,7 +8172,7 @@ def _hitung_piutang_bukti_rows():
                         "nilai": _resolve_nilai_invoice(detail),
                         "trans": tgl,
                     })
-        with ThreadPoolExecutor(max_workers=12) as ex:
+        with ThreadPoolExecutor(max_workers=6) as ex:
             list(ex.map(cek_bukti_detail, lunas_list))
     except Exception as e:
         print(f"[PM SINKRON BUKTI] gagal cek Drive: {e}")
@@ -8220,6 +8220,17 @@ def _tulis_tagihan_ke_supabase(piutang_rows, bukti_rows):
             "customer": r_.get("cust") or "", "nilai": round(float(r_.get("sisa") or 0)),
             "jenis": "piutang", "umur_hari": umur, "tgl_invoice": _tgl_iso(r_.get("trans")),
         })
+
+    # PENGAMAN anti-kosong: kalau salah satu bagian (piutang / bukti) kosong padahal
+    # bagian lain terisi, kemungkinan besar sinkron GAGAL SEBAGIAN (timeout Accurate di
+    # tengah). JANGAN timpa tabel dgn data tak lengkap — pertahankan data lama supaya
+    # workflow tidak tiba-tiba menampilkan "Piutang 0" / "Bukti 0" yang keliru.
+    n_piutang = sum(1 for x in rows if x.get("jenis") == "piutang")
+    n_bukti = sum(1 for x in rows if x.get("jenis") == "belum_bukti")
+    if (n_piutang == 0 and n_bukti > 0) or (n_bukti == 0 and n_piutang > 0):
+        raise RuntimeError(
+            f"sinkron tak lengkap (piutang={n_piutang}, bukti={n_bukti}) — "
+            f"tabel TIDAK ditimpa, data lama dipertahankan. Coba sinkron lagi.")
 
     # 1) hapus semua baris lama (delete where id >= 0 -> kosongkan tabel)
     rdel = requests.delete(f"{base}/tagihan_bukti?id=gte.0",
