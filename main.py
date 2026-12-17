@@ -8046,10 +8046,10 @@ def _hitung_piutang_bukti_rows():
     now = _wib_now()
     hari_ini = now.strftime("%d/%m/%Y")
     awal_bulan = now.strftime("01/%m/%Y")
-    # Untuk cek BUKTI: tampilkan SEMUA bulan (mundur 12 bulan), supaya invoice bulan lalu
-    # yang lunas tapi buktinya belum di-upload TETAP muncul di workflow sampai beres —
-    # tidak hilang hanya karena ganti bulan. (Sama cakupan dgn piutang: 12 bulan.)
-    yb = now.year - 1; mb = now.month
+    # Untuk cek BUKTI: mundur 4 bulan (cukup tangkap invoice bulan lalu yang belum ada
+    # bukti, tanpa membengkak jadi belasan ribu invoice yg bikin sinkron timeout).
+    yb = now.year; mb = now.month - 3
+    while mb <= 0: mb += 12; yb -= 1
     awal_bukti = f"01/{mb:02d}/{yb}"
 
     def parse_tgl(s):
@@ -8058,8 +8058,9 @@ def _hitung_piutang_bukti_rows():
             except: pass
         return None
 
-    # ---- 1. PIUTANG: invoice OPEN 12 bulan terakhir ----
-    y = now.year - 1; m = now.month
+    # ---- 1. PIUTANG: invoice OPEN 4 bulan terakhir (ringan & stabil) ----
+    y = now.year; m = now.month - 3
+    while m <= 0: m += 12; y -= 1
     dari_12bln = f"01/{m:02d}/{y}"
     open_inv = []
     page = 1
