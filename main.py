@@ -8046,6 +8046,11 @@ def _hitung_piutang_bukti_rows():
     now = _wib_now()
     hari_ini = now.strftime("%d/%m/%Y")
     awal_bulan = now.strftime("01/%m/%Y")
+    # Untuk cek BUKTI: mundur 3 bulan ke belakang, supaya invoice bulan lalu yang lunas
+    # tapi buktinya belum di-upload TETAP muncul di workflow (tidak hilang saat ganti bulan).
+    yb = now.year; mb = now.month - 2
+    while mb <= 0: mb += 12; yb -= 1
+    awal_bukti = f"01/{mb:02d}/{yb}"
 
     def parse_tgl(s):
         for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
@@ -8119,7 +8124,7 @@ def _hitung_piutang_bukti_rows():
         page = 1
         while True:
             params = {"fields": "id,number,statusName", "sp.pageSize": 200, "sp.page": page,
-                "filter.transDate.op": "BETWEEN", "filter.transDate.val[0]": awal_bulan, "filter.transDate.val[1]": hari_ini}
+                "filter.transDate.op": "BETWEEN", "filter.transDate.val[0]": awal_bukti, "filter.transDate.val[1]": hari_ini}
             data = None
             for attempt in range(4):
                 try:
