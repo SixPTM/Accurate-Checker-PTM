@@ -8046,10 +8046,10 @@ def _hitung_piutang_bukti_rows():
     now = _wib_now()
     hari_ini = now.strftime("%d/%m/%Y")
     awal_bulan = now.strftime("01/%m/%Y")
-    # Untuk cek BUKTI: mundur 3 bulan ke belakang, supaya invoice bulan lalu yang lunas
-    # tapi buktinya belum di-upload TETAP muncul di workflow (tidak hilang saat ganti bulan).
-    yb = now.year; mb = now.month - 2
-    while mb <= 0: mb += 12; yb -= 1
+    # Untuk cek BUKTI: tampilkan SEMUA bulan (mundur 12 bulan), supaya invoice bulan lalu
+    # yang lunas tapi buktinya belum di-upload TETAP muncul di workflow sampai beres —
+    # tidak hilang hanya karena ganti bulan. (Sama cakupan dgn piutang: 12 bulan.)
+    yb = now.year - 1; mb = now.month
     awal_bukti = f"01/{mb:02d}/{yb}"
 
     def parse_tgl(s):
@@ -8390,6 +8390,70 @@ def route_status_tagihan():
     """Lihat status sinkron terakhir (untuk Print Master / debug)."""
     import flask
     return flask.jsonify(_PM_SINKRON_STATUS)
+
+
+@app.route("/debug-why", methods=["GET"])
+def route_debug_why():
+    """Debug: kenapa 1 invoice muncul / tidak muncul di workflow 'belum ada bukti'.
+    Pakai: /debug-why?number=SI.2026.11.01054"""
+    import flask
+    number = request.args.get("number", "").strip()
+    if not number:
+        return flask.jsonify({"error": "kasih ?number=SI...."}), 400
+    host = get_host()
+    h = host if host.startswith("http") else f"https://{host}"
+    try:
+        rr = requests.get(f"{h}/accurate/api/sales-invoice/list.do",
+            headers=accurate_headers(),
+            params={"fields": "id,number,statusName,transDate", "filter.keywords": number, "sp.pageSize": 5},
+            timeout=30)
+        d = rr.json()
+        if not d.get("s") or not d.get("d"):
+            return flask.jsonify({"error": f"invoice {number} tidak ketemu", "resp": d}), 404
+        inv0 = next((x for x in d["d"] if (x.get("number") or "").strip().upper() == number.upper()), d["d"][0])
+        iid = inv0["id"]
+        rr2 = requests.get(f"{h}/accurate/api/sales-invoice/detail.do",
+            headers=accurate_headers(), params={"id": iid}, timeout=30)
+        detail = rr2.json().get("d", {})
+        cust = _resolve_customer_name(detail)
+        sales = _resolve_sales_name(detail)
+        tgl = detail.get("transDate") or ""
+        status = (detail.get("statusName") or "")
+        is_lunas = any(k in status.upper() for k in ("LUNAS", "PAID", "CLOSE"))
+        # bulan key
+        bln_key = None
+        import datetime as _dt
+        for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+            try:
+                dd = _dt.datetime.strptime(tgl.split(" ")[0], fmt)
+                bln_key = f"{cust.upper()}|{dd.strftime('%Y-%m')}"; break
+            except: pass
+        token = get_drive_token()
+        nama_file_drive = _kumpulkan_nomor_bukti_drive(token)
+        bukti_cust_bulan = _kumpulkan_bukti_customer_bulan(token)
+        nomor_di_drive = number.upper() in nama_file_drive
+        borongan_cocok = bool(bln_key and bln_key in bukti_cust_bulan)
+        non_tunai = _metode_non_tunai_lainnya(detail)
+        ada_bukti = nomor_di_drive or borongan_cocok or non_tunai
+        # alasan tidak muncul di workflow
+        alasan = []
+        if not is_lunas: alasan.append("status BELUM lunas (masuk piutang, bukan bukti)")
+        if nomor_di_drive: alasan.append("nomor invoice SUDAH ada di nama file Drive")
+        if borongan_cocok: alasan.append(f"ada bukti BORONGAN customer+bulan di Drive (key: {bln_key})")
+        if non_tunai: alasan.append("metode Non Tunai Lainnya (dianggap sudah ada bukti)")
+        muncul_di_workflow = is_lunas and not ada_bukti
+        return flask.jsonify({
+            "number": number, "id": iid, "customer": cust, "sales": sales,
+            "transDate": tgl, "statusName": status, "is_lunas": is_lunas,
+            "bln_key": bln_key,
+            "nomor_di_drive": nomor_di_drive,
+            "ada_bukti_borongan_customer_bulan": borongan_cocok,
+            "metode_non_tunai_lainnya": non_tunai,
+            "KESIMPULAN_muncul_di_workflow_belum_ada_bukti": muncul_di_workflow,
+            "kalau_tidak_muncul_alasannya": alasan if not muncul_di_workflow else [],
+        })
+    except Exception as e:
+        return flask.jsonify({"error": str(e)[:300]}), 500
 
 
 @app.route("/debug-bukti", methods=["GET"])
