@@ -8136,6 +8136,7 @@ def _hitung_piutang_bukti_rows():
         token = get_drive_token()
         nama_file_drive = _kumpulkan_nomor_bukti_drive(token)
         bukti_cust_bulan = _kumpulkan_bukti_customer_bulan(token)
+        bukti_upload_wf = _kumpulkan_bukti_upload_workflow()  # bukti di-upload lewat workflow
         lock2 = threading.Lock()
 
         def cek_bukti_detail(item):
@@ -8160,7 +8161,7 @@ def _hitung_piutang_bukti_rows():
                     bln_key = f"{cust.upper()}|{dd.strftime('%Y-%m')}"
                     break
                 except: pass
-            ada_bukti = (nomor.upper() in nama_file_drive) or (bln_key and bln_key in bukti_cust_bulan)
+            ada_bukti = (nomor.upper() in nama_file_drive) or (bln_key and bln_key in bukti_cust_bulan) or (nomor.upper() in bukti_upload_wf)
             # metode "Non Tunai Lainnya" di Accurate = dianggap SUDAH ada bukti (lunas non-tunai)
             if not ada_bukti and _metode_non_tunai_lainnya(detail):
                 ada_bukti = True
@@ -8178,6 +8179,25 @@ def _hitung_piutang_bukti_rows():
         print(f"[PM SINKRON BUKTI] gagal cek Drive: {e}")
 
     return piutang_rows, bukti_rows
+
+
+def _kumpulkan_bukti_upload_workflow():
+    """Ambil SET nomor invoice yang buktinya sudah di-upload lewat workflow (tabel
+    bukti_upload di Supabase). Digabung dengan bukti dari Drive saat cek 'ada bukti'."""
+    out = set()
+    if not (PM_SUPABASE_URL and PM_SUPABASE_KEY):
+        return out
+    try:
+        base = f"{PM_SUPABASE_URL}/rest/v1"
+        r = requests.get(f"{base}/bukti_upload?select=nomor_invoice",
+            headers=_supabase_headers(), timeout=20)
+        if r.status_code == 200:
+            for x in r.json():
+                n = (x.get("nomor_invoice") or "").strip().upper()
+                if n: out.add(n)
+    except Exception as e:
+        print(f"[BUKTI UPLOAD] gagal baca: {e}")
+    return out
 
 
 def _supabase_headers():
