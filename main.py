@@ -8445,6 +8445,47 @@ def route_debug_why():
         return flask.jsonify({"error": str(e)[:300]}), 500
 
 
+@app.route("/debug-folders", methods=["GET"])
+def route_debug_folders():
+    """Debug: tampilkan struktur folder di bawah GDRIVE_FOLDER_ID (nama folder + jumlah
+    file di tiap folder), untuk cek apakah folder bulanan (mis. September) terjangkau bot."""
+    import flask
+    try:
+        token = get_drive_token()
+        struktur = []  # list of {path, files, subfolders}
+        def telusuri(folder_id, path, depth):
+            if depth > 4: return
+            n_file = 0; subs = []
+            pt = None
+            while True:
+                params = {"q": f"'{folder_id}' in parents and trashed=false",
+                          "fields": "nextPageToken,files(id,name,mimeType)", "pageSize": 1000,
+                          "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+                if pt: params["pageToken"] = pt
+                rs = requests.get("https://www.googleapis.com/drive/v3/files",
+                    headers={"Authorization": f"Bearer {token}"}, params=params, timeout=30)
+                ds = rs.json()
+                for x in ds.get("files", []):
+                    if x.get("mimeType") == "application/vnd.google-apps.folder":
+                        subs.append({"id": x["id"], "name": x.get("name", "")})
+                    else:
+                        n_file += 1
+                pt = ds.get("nextPageToken")
+                if not pt: break
+            struktur.append({"path": path, "jml_file_langsung": n_file, "subfolder": [s["name"] for s in subs]})
+            for s in subs:
+                telusuri(s["id"], path + "/" + s["name"], depth + 1)
+        telusuri(GDRIVE_FOLDER_ID, "(root)", 0)
+        total_file = sum(x["jml_file_langsung"] for x in struktur)
+        return flask.jsonify({
+            "GDRIVE_FOLDER_ID": GDRIVE_FOLDER_ID[:20] + "...",
+            "total_folder": len(struktur), "total_file": total_file,
+            "struktur": struktur,
+        })
+    except Exception as e:
+        return flask.jsonify({"error": str(e)[:300]}), 500
+
+
 @app.route("/debug-bukti", methods=["GET"])
 def route_debug_bukti():
     """Debug: cek apakah nomor-nomor invoice ada buktinya di Drive, tampilkan nama file
