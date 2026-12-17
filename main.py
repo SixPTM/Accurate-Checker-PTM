@@ -8445,6 +8445,46 @@ def route_debug_why():
         return flask.jsonify({"error": str(e)[:300]}), 500
 
 
+@app.route("/debug-cari-file", methods=["GET"])
+def route_debug_cari_file():
+    """Debug: cari file di seluruh Drive (di bawah root) yang namanya mengandung teks.
+    Pakai: /debug-cari-file?q=01136  -> tampilkan nama file + folder tempatnya."""
+    import flask
+    q = request.args.get("q", "").strip()
+    if not q:
+        return flask.jsonify({"error": "kasih ?q=teks"}), 400
+    try:
+        token = get_drive_token()
+        ketemu = []
+        total_dicek = [0]
+        def telusuri(folder_id, path, depth):
+            if depth > 4: return
+            pt = None
+            while True:
+                params = {"q": f"'{folder_id}' in parents and trashed=false",
+                          "fields": "nextPageToken,files(id,name,mimeType)", "pageSize": 1000,
+                          "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+                if pt: params["pageToken"] = pt
+                rs = requests.get("https://www.googleapis.com/drive/v3/files",
+                    headers={"Authorization": f"Bearer {token}"}, params=params, timeout=30)
+                ds = rs.json()
+                for x in ds.get("files", []):
+                    if x.get("mimeType") == "application/vnd.google-apps.folder":
+                        telusuri(x["id"], path + "/" + x.get("name", ""), depth + 1)
+                    else:
+                        total_dicek[0] += 1
+                        nm = x.get("name", "")
+                        if q.lower() in nm.lower():
+                            ketemu.append({"nama": nm, "folder": path})
+                pt = ds.get("nextPageToken")
+                if not pt: break
+        telusuri(GDRIVE_FOLDER_ID, "(root)", 0)
+        return flask.jsonify({"q": q, "total_file_dicek": total_dicek[0],
+                              "ketemu": len(ketemu), "file": ketemu})
+    except Exception as e:
+        return flask.jsonify({"error": str(e)[:300]}), 500
+
+
 @app.route("/debug-folders", methods=["GET"])
 def route_debug_folders():
     """Debug: tampilkan struktur folder di bawah GDRIVE_FOLDER_ID (nama folder + jumlah
