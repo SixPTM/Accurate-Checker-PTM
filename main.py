@@ -8034,9 +8034,9 @@ def _hitung_piutang_bukti_rows():
     now = _wib_now()
     hari_ini = now.strftime("%d/%m/%Y")
     awal_bulan = now.strftime("01/%m/%Y")
-    # Untuk cek BUKTI: mundur 4 bulan (cukup tangkap invoice bulan lalu yang belum ada
-    # bukti, tanpa membengkak jadi belasan ribu invoice yg bikin sinkron timeout).
-    yb = now.year; mb = now.month - 3
+    # Untuk cek BUKTI: mundur 6 bulan (sesuai permintaan user, tangkap invoice sampai
+    # 6 bulan ke belakang yang belum ada bukti).
+    yb = now.year; mb = now.month - 5
     while mb <= 0: mb += 12; yb -= 1
     awal_bukti = f"01/{mb:02d}/{yb}"
 
@@ -8046,8 +8046,8 @@ def _hitung_piutang_bukti_rows():
             except: pass
         return None
 
-    # ---- 1. PIUTANG: invoice OPEN 4 bulan terakhir (ringan & stabil) ----
-    y = now.year; m = now.month - 3
+    # ---- 1. PIUTANG: invoice OPEN 6 bulan terakhir (sesuai permintaan user) ----
+    y = now.year; m = now.month - 5
     while m <= 0: m += 12; y -= 1
     dari_12bln = f"01/{m:02d}/{y}"
     open_inv = []
