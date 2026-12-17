@@ -3340,15 +3340,10 @@ def _kumpulkan_nomor_bukti_drive(token):
             page_token = ds.get("nextPageToken")
             if not page_token: break
 
-    r = requests.get("https://www.googleapis.com/drive/v3/files",
-        headers={"Authorization": f"Bearer {token}"},
-        params={"q": f"'{GDRIVE_FOLDER_ID}' in parents and trashed=false", "fields": "files(id,name,mimeType)",
-                "pageSize": 1000, "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}, timeout=30)
-    for f in r.json().get("files", []):
-        if f.get("mimeType") == "application/vnd.google-apps.folder":
-            daftar(f["id"])
-        else:
-            tambah_dari_nama(f.get("name"))
+    # Telusuri folder root DENGAN PAGINASI PENUH (fungsi daftar sudah loop nextPageToken
+    # + rekursif ke subfolder). Dulu root dibaca tanpa paginasi (max 1000 item) sehingga
+    # file di luar 1000 pertama TERLEWAT — itu bug yang bikin bukti tertentu tidak terbaca.
+    daftar(GDRIVE_FOLDER_ID)
     return nomor_set
 
 
@@ -3414,15 +3409,8 @@ def _kumpulkan_bukti_customer_bulan(token):
             page_token = ds.get("nextPageToken")
             if not page_token: break
 
-    r = requests.get("https://www.googleapis.com/drive/v3/files",
-        headers={"Authorization": f"Bearer {token}"},
-        params={"q": f"'{GDRIVE_FOLDER_ID}' in parents and trashed=false", "fields": "files(id,name,mimeType)",
-                "pageSize": 1000, "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}, timeout=30)
-    for f in r.json().get("files", []):
-        if f.get("mimeType") == "application/vnd.google-apps.folder":
-            daftar(f["id"])
-        else:
-            proses_nama(f.get("name"))
+    # Root ditelusuri dgn paginasi penuh (daftar sudah loop nextPageToken + rekursif).
+    daftar(GDRIVE_FOLDER_ID)
     return hasil
 
 
