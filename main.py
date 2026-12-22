@@ -8749,5 +8749,129 @@ else:
     print("[NOTIF] scheduler sudah jalan di proses lain, worker ini melewati.")
 
 
+# ============================================================
+# ENDPOINT /cek-foto  —  hitung jumlah barang dari foto pakai Gemini (GRATIS)
+# Dipanggil oleh Request Barang (requestbarang.vercel.app) saat checker klik
+# "Minta AI Cek Jumlah". Balas format: {ok, qty, confidence, catatan}
+# ------------------------------------------------------------
+# CARA PASANG:
+#   1. Tempel SELURUH blok ini ke main.py, TEPAT SEBELUM baris:
+#        if __name__ == "__main__":
+#   2. Di Railway > Variables, tambahkan:
+#        GEMINI_API_KEY = (API key dari Google AI Studio)
+#        AI_FOTO_SECRET = (bebas, mis. "ptm-rahasia-2026")  <-- harus SAMA dgn di index.html
+#   3. Deploy. Selesai.
+# ============================================================
+
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+# Secret sederhana biar endpoint tidak dipanggil sembarang orang.
+# HARUS sama dengan AI_SECRET di index.html (Request Barang).
+AI_FOTO_SECRET = os.environ.get("AI_FOTO_SECRET", "")
+
+# Model Gemini gratis yang dipakai (vision). Bisa diganti via env kalau perlu.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
+
+
+def _gemini_hitung_foto(image_b64, media_type, qty_invoice, nama_barang):
+    """Kirim 1 foto ke Gemini, minta hitung jumlah barang. Balas dict {qty, confidence, catatan}."""
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    )
+
+    instruksi = (
+        "Kamu adalah pemeriksa barang gudang. Tugasmu: HITUNG jumlah unit barang "
+        f"'{nama_barang or 'barang'}' yang terlihat di foto.\n"
+        f"Jumlah menurut nota/pesanan: {qty_invoice}. Ini HANYA referensi — "
+        "JANGAN ikut angka ini kalau foto menunjukkan jumlah berbeda. Hitung apa adanya dari foto.\n\n"
+        "ATURAN:\n"
+        "- Hitung HANYA unit barang yang benar-benar terlihat jelas di foto.\n"
+        "- Kalau barang bertumpuk/tertutup/bening sehingga TIDAK yakin, beri confidence RENDAH (di bawah 60).\n"
+        "- Kalau barang dalam kardus/box dan isi per box tidak terlihat, hitung jumlah BOX-nya, "
+        "lalu tulis di catatan bahwa ini jumlah box (bukan pcs).\n"
+        "- confidence = seberapa yakin kamu (0-100). Foto jelas, barang dijajar 1 lapis = tinggi. "
+        "Menumpuk/buram/bening = rendah.\n\n"
+        "Jawab HANYA dalam JSON valid, tanpa teks lain, tanpa markdown, format persis:\n"
+        '{"qty": <angka bulat>, "confidence": <0-100>, "catatan": "<penjelasan singkat bahasa Indonesia>"}'
+    )
+
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": instruksi},
+                {"inline_data": {"mime_type": media_type or "image/jpeg", "data": image_b64}}
+            ]
+        }],
+        "generationConfig": {
+            "temperature": 0,
+            "response_mime_type": "application/json"
+        }
+    }
+
+    r = requests.post(url, json=payload, timeout=40)
+    if r.status_code != 200:
+        raise RuntimeError(f"Gemini HTTP {r.status_code}: {r.text[:200]}")
+
+    data = r.json()
+    # ambil teks jawaban
+    try:
+        teks = data["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError):
+        raise RuntimeError("Gemini tidak mengembalikan jawaban (mungkin foto diblokir/aman).")
+
+    # parse JSON jawaban (bersihkan kalau ada ```json ... ```)
+    teks = teks.strip()
+    if teks.startswith("```"):
+        teks = teks.strip("`")
+        if teks.lower().startswith("json"):
+            teks = teks[4:]
+    try:
+        hasil = json.loads(teks)
+    except Exception:
+        # fallback: cari angka pertama
+        import re as _re
+        m = _re.search(r'"qty"\s*:\s*(\d+)', teks)
+        qty = int(m.group(1)) if m else 0
+        hasil = {"qty": qty, "confidence": 40, "catatan": "Jawaban AI sulit dibaca, perkiraan kasar."}
+
+    return {
+        "qty": int(hasil.get("qty", 0) or 0),
+        "confidence": int(hasil.get("confidence", 0) or 0),
+        "catatan": str(hasil.get("catatan", "") or ""),
+    }
+
+
+@app.route("/cek-foto", methods=["POST", "OPTIONS"])
+def cek_foto():
+    # preflight CORS
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    # cek secret (query ?secret=... ATAU header X-Token)
+    secret = request.args.get("secret") or request.headers.get("X-Token") or ""
+    if AI_FOTO_SECRET and secret != AI_FOTO_SECRET:
+        return json.dumps({"ok": False, "error": "secret salah"}), 401, {"Content-Type": "application/json"}
+
+    if not GEMINI_API_KEY:
+        return json.dumps({"ok": False, "error": "GEMINI_API_KEY belum diset di server"}), 500, {"Content-Type": "application/json"}
+
+    try:
+        body = request.get_json(force=True, silent=True) or {}
+        image_b64 = body.get("image_b64") or ""
+        media = body.get("media") or "image/jpeg"
+        qty_invoice = body.get("qty_invoice")
+        nama = body.get("nama_barang") or ""
+
+        if not image_b64:
+            return json.dumps({"ok": False, "error": "foto kosong"}), 400, {"Content-Type": "application/json"}
+
+        hasil = _gemini_hitung_foto(image_b64, media, qty_invoice, nama)
+        return json.dumps({"ok": True, **hasil}, ensure_ascii=False), 200, {"Content-Type": "application/json"}
+
+    except Exception as e:
+        print(f"[CEK-FOTO ERROR] {e}")
+        return json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False), 200, {"Content-Type": "application/json"}
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
