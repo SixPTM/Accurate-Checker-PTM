@@ -8772,27 +8772,29 @@ AI_FOTO_SECRET = os.environ.get("AI_FOTO_SECRET", "")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
 
 
-def _gemini_hitung_foto(image_b64, media_type, qty_invoice, nama_barang):
+def _gemini_hitung_foto(image_b64, media_type, qty_invoice, nama_barang, keterangan=""):
     """Kirim 1 foto ke Gemini, minta hitung jumlah barang. Balas dict {qty, confidence, catatan}."""
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
     )
 
+    ket = (keterangan or "").strip()
     instruksi = (
-        "Kamu adalah pemeriksa barang gudang. Tugasmu: HITUNG jumlah unit barang "
-        f"'{nama_barang or 'barang'}' yang terlihat di foto.\n"
-        f"Jumlah menurut nota/pesanan: {qty_invoice}. Ini HANYA referensi — "
-        "JANGAN ikut angka ini kalau foto menunjukkan jumlah berbeda. Hitung apa adanya dari foto.\n\n"
-        "ATURAN:\n"
-        "- Hitung HANYA unit barang yang benar-benar terlihat jelas di foto.\n"
-        "- Kalau barang bertumpuk/tertutup/bening sehingga TIDAK yakin, beri confidence RENDAH (di bawah 60).\n"
-        "- Kalau barang dalam kardus/box dan isi per box tidak terlihat, hitung jumlah BOX-nya, "
-        "lalu tulis di catatan bahwa ini jumlah box (bukan pcs).\n"
-        "- confidence = seberapa yakin kamu (0-100). Foto jelas, barang dijajar 1 lapis = tinggi. "
-        "Menumpuk/buram/bening = rendah.\n\n"
-        "Jawab HANYA dalam JSON valid, tanpa teks lain, tanpa markdown, format persis:\n"
-        '{"qty": <angka bulat>, "confidence": <0-100>, "catatan": "<penjelasan singkat bahasa Indonesia>"}'
+        "Kamu pemeriksa barang gudang. HITUNG jumlah barang "
+        f"'{nama_barang or 'barang'}' di foto.\n"
+        f"Jumlah menurut nota/pesanan: {qty_invoice} (HANYA referensi, jangan ikut kalau foto beda).\n"
+        + (f"Keterangan dari petugas: \"{ket}\".\n" if ket else "")
+        + "\nCARA HITUNG:\n"
+        "- Kalau barang terlihat satuan (tidak dalam box): hitung jumlah unit yang terlihat jelas.\n"
+        "- Kalau barang dalam KARDUS/BOX tertutup (isi tidak terlihat): HITUNG JUMLAH BOX-nya. "
+        "Lalu kalau keterangan petugas menyebut isi per box (mis. '1 box isi 50pcs'), "
+        "KALIKAN jumlah box x isi per box untuk dapat total pcs. "
+        "Tulis di catatan: 'X box x Y pcs = Z pcs'.\n"
+        "- Kalau TIDAK yakin (bertumpuk/tertutup/bening/buram): confidence RENDAH (di bawah 60).\n"
+        "- confidence 0-100: foto jelas & barang/box kehitung rapi = tinggi; menumpuk/ragu = rendah.\n\n"
+        "Jawab HANYA JSON valid, tanpa teks lain, tanpa markdown:\n"
+        '{"qty": <total pcs angka bulat>, "confidence": <0-100>, "catatan": "<penjelasan singkat bahasa Indonesia>"}'
     )
 
     payload = {
@@ -8808,7 +8810,7 @@ def _gemini_hitung_foto(image_b64, media_type, qty_invoice, nama_barang):
         }
     }
 
-    r = requests.post(url, json=payload, timeout=40)
+    r = requests.post(url, json=payload, timeout=90)
     if r.status_code != 200:
         raise RuntimeError(f"Gemini HTTP {r.status_code}: {r.text[:200]}")
 
@@ -8861,11 +8863,12 @@ def cek_foto():
         media = body.get("media") or "image/jpeg"
         qty_invoice = body.get("qty_invoice")
         nama = body.get("nama_barang") or ""
+        keterangan = body.get("keterangan") or body.get("catatan") or ""
 
         if not image_b64:
             return json.dumps({"ok": False, "error": "foto kosong"}), 400, {"Content-Type": "application/json"}
 
-        hasil = _gemini_hitung_foto(image_b64, media, qty_invoice, nama)
+        hasil = _gemini_hitung_foto(image_b64, media, qty_invoice, nama, keterangan)
         return json.dumps({"ok": True, **hasil}, ensure_ascii=False), 200, {"Content-Type": "application/json"}
 
     except Exception as e:
