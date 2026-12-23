@@ -8051,7 +8051,7 @@ def _hitung_piutang_bukti_rows():
     awal_bulan = now.strftime("01/%m/%Y")
     # Untuk cek BUKTI: mundur 6 bulan (sesuai permintaan user, tangkap invoice sampai
     # 6 bulan ke belakang yang belum ada bukti).
-    yb = now.year; mb = now.month - 5
+    yb = now.year; mb = now.month - 2
     while mb <= 0: mb += 12; yb -= 1
     awal_bukti = f"01/{mb:02d}/{yb}"
 
@@ -8062,7 +8062,7 @@ def _hitung_piutang_bukti_rows():
         return None
 
     # ---- 1. PIUTANG: invoice OPEN 6 bulan terakhir (sesuai permintaan user) ----
-    y = now.year; m = now.month - 5
+    y = now.year; m = now.month - 2
     while m <= 0: m += 12; y -= 1
     dari_12bln = f"01/{m:02d}/{y}"
     open_inv = []
@@ -8086,6 +8086,7 @@ def _hitung_piutang_bukti_rows():
         if page >= sp.get("pageCount", 1): break
         page += 1
 
+    print(f"[PM SINKRON] daftar invoice OPEN: {len(open_inv)}", flush=True)
     piutang_rows = []
     lock = threading.Lock()
 
@@ -8121,6 +8122,7 @@ def _hitung_piutang_bukti_rows():
     with ThreadPoolExecutor(max_workers=6) as ex:
         list(ex.map(cek_piutang, open_inv))
 
+    print(f"[PM SINKRON] piutang selesai: {len(piutang_rows)} baris", flush=True)
     # ---- 2. LUNAS bulan ini tapi belum ada bukti ----
     bukti_rows = []
     try:
@@ -8391,7 +8393,9 @@ def _sinkron_tagihan_ke_printmaster():
     _PM_SINKRON_STATUS["running"] = True
     _PM_SINKRON_STATUS["last_error"] = None
     try:
+        print("[PM SINKRON] mulai hitung...", flush=True)
         piutang_rows, bukti_rows = _hitung_piutang_bukti_rows()
+        print(f"[PM SINKRON] hitung selesai: piutang={len(piutang_rows)} bukti={len(bukti_rows)}, mulai tulis ke Supabase", flush=True)
         n = _tulis_tagihan_ke_supabase(piutang_rows, bukti_rows)
         _PM_SINKRON_STATUS["last"] = _wib_now().strftime("%Y-%m-%d %H:%M")
         _PM_SINKRON_STATUS["last_count"] = n
