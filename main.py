@@ -8262,6 +8262,10 @@ def _tulis_tagihan_ke_supabase(piutang_rows, bukti_rows):
     # workflow tidak tiba-tiba menampilkan "Piutang 0" / "Bukti 0" yang keliru.
     n_piutang = sum(1 for x in rows if x.get("jenis") == "piutang")
     n_bukti = sum(1 for x in rows if x.get("jenis") == "belum_bukti")
+    if n_piutang == 0 and n_bukti == 0:
+        raise RuntimeError(
+            "sinkron menghasilkan 0 baris (Accurate tidak menjawab / sesi habis) — "
+            "tabel TIDAK ditimpa, data lama dipertahankan. Coba sinkron lagi.")
     if (n_piutang == 0 and n_bukti > 0) or (n_bukti == 0 and n_piutang > 0):
         raise RuntimeError(
             f"sinkron tak lengkap (piutang={n_piutang}, bukti={n_bukti}) — "
