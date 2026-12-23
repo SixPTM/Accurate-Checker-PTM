@@ -46,6 +46,7 @@ PETA_SALES = {
     "febby anggini": "Febby",
     "caca": "Caca",
     "aisah": "Aisah",
+    "tanpa sales": "Tanpa Sales",
 }
 
 def _metode_non_tunai_lainnya(detail):
@@ -76,11 +77,25 @@ def _metode_non_tunai_lainnya(detail):
             return True
     return False
 
+def _status_lunas(status):
+    """True kalau status invoice Accurate berarti LUNAS.
+    Hati-hati: "BELUM LUNAS" dan "UNPAID" juga mengandung kata "LUNAS"/"PAID",
+    jadi kata penyangkal harus dibuang lebih dulu."""
+    st = (status or "").upper()
+    if "BELUM" in st or "UNPAID" in st or "BELUM LUNAS" in st:
+        return False
+    return ("LUNAS" in st) or ("PAID" in st) or ("CLOSE" in st)
+
+
 def _map_sales_ke_pm(nama_accurate):
-    """Terjemahkan nama sales Accurate -> akun Print Master. None kalau tidak dipetakan."""
-    if not nama_accurate:
-        return None
-    return PETA_SALES.get(nama_accurate.strip().lower())
+    """Terjemahkan nama sales Accurate -> akun Print Master.
+    Kalau namanya belum terdaftar di PETA_SALES, JANGAN dibuang: pakai nama
+    aslinya. Dulu invoice dgn sales tak terdaftar (termasuk "Tanpa Sales")
+    hilang diam-diam dari Work Flow."""
+    nama = (nama_accurate or "").strip()
+    if not nama:
+        return "Tanpa Sales"
+    return PETA_SALES.get(nama.lower()) or nama
 
 def _load_google_creds_info():
     """Ambil isi kredensial JSON, dari base64 (diutamakan) atau JSON langsung."""
@@ -660,7 +675,7 @@ def tool_get_omset_summary(host, chat_id, date_from, date_to, label=""):
                     status = (inv.get("statusName") or "").upper()
                     total_semua += nilai
                     count_semua += 1
-                    if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                    if _status_lunas(status):
                         total_lunas += nilai
                         count_lunas += 1
                     else:
@@ -4055,7 +4070,7 @@ def _tanggal_lunas_dari_detail(detail):
         return None
     # harus lunas penuh dulu
     status = (detail.get("statusName") or "").upper()
-    if not ("LUNAS" in status or "PAID" in status or "CLOSE" in status):
+    if not _status_lunas(status):
         return None
 
     def parse_dt(s):
@@ -4164,7 +4179,7 @@ def tool_komisi_sales(host, chat_id, date_from, date_to, label=""):
             for inv in all_inv:
                 if not isinstance(inv, dict) or inv.get("id") is None: continue
                 status = (inv.get("statusName") or "").upper()
-                is_lunas = ("LUNAS" in status or "PAID" in status or "CLOSE" in status)
+                is_lunas = _status_lunas(status)
                 if is_lunas:
                     lunas_ids.append({"id": inv.get("id"), "number": inv.get("number"), "nilai_list": nilai_list(inv)})
                 else:
@@ -4350,7 +4365,7 @@ def tool_cek_perubahan_rentang(host, chat_id, date_from, date_to, label=""):
                 for inv in data.get("d", []):
                     if not isinstance(inv, dict) or inv.get("id") is None: continue
                     st = (inv.get("statusName") or "").upper()
-                    if "LUNAS" in st or "PAID" in st or "CLOSE" in st:
+                    if _status_lunas(st):
                         lunas_ids.append({"id": inv.get("id"), "number": inv.get("number")})
                 sp = data.get("sp", {})
                 if page >= sp.get("pageCount", 1): break
@@ -4541,7 +4556,7 @@ def tool_rekap_customer_bulan(host, chat_id, nama_customer, date_from, date_to, 
                 if not cocok_nama:
                     return  # bukan customer yang dicari
                 st = (detail.get("statusName") or "").upper()
-                lunas = ("LUNAS" in st or "PAID" in st or "CLOSE" in st)
+                lunas = _status_lunas(st)
                 tgl = detail.get("transDate") or inv.get("transDate") or ""
                 bulan_key = None
                 for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
@@ -5872,7 +5887,7 @@ def tool_bukti_belum_ada_per_sales(host, chat_id, date_from, date_to, label="", 
             for inv in all_inv:
                 if not isinstance(inv, dict): continue
                 status = (inv.get("statusName") or "").upper()
-                is_lunas = ("LUNAS" in status or "PAID" in status or "CLOSE" in status)
+                is_lunas = _status_lunas(status)
                 if hanya_lunas and not is_lunas:
                     continue
                 if is_lunas:
@@ -5989,7 +6004,7 @@ def tool_hitung_lunas_metode(host, chat_id, date_from, date_to, label=""):
             for inv in all_inv:
                 if not isinstance(inv, dict): continue
                 status = (inv.get("statusName") or "").upper()
-                if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                if _status_lunas(status):
                     lunas.append({
                         "id": inv.get("id"),
                         "number": inv.get("number"),
@@ -6207,7 +6222,7 @@ def tool_daftar_transfer(host, chat_id, date_from, date_to, label=""):
             for inv in all_inv:
                 if not isinstance(inv, dict): continue
                 status = (inv.get("statusName") or "").upper()
-                if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                if _status_lunas(status):
                     lunas.append({"id": inv.get("id"), "number": inv.get("number"), "nilai": nilai_dari_list(inv)})
 
             if not lunas:
@@ -6395,7 +6410,7 @@ def tool_rekap_bayar_sales(host, chat_id, date_from, date_to, label=""):
             for inv in all_inv:
                 if not isinstance(inv, dict): continue
                 status = (inv.get("statusName") or "").upper()
-                if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                if _status_lunas(status):
                     lunas.append({"id": inv.get("id"), "number": inv.get("number"),
                                   "nilai": nilai_dari_list(inv), "transDate": inv.get("transDate")})
 
@@ -6584,7 +6599,7 @@ def _lunas_dengan_metode(h, date_from, date_to):
     for inv in all_inv:
         if not isinstance(inv, dict): continue
         status = (inv.get("statusName") or "").upper()
-        if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+        if _status_lunas(status):
             lunas.append({"id": inv.get("id"), "number": inv.get("number"),
                           "nilai": nilai_dari_list(inv), "transDate": inv.get("transDate")})
 
@@ -7045,7 +7060,7 @@ def tool_cek_bukti_bayar(host, chat_id, nomor_invoice):
                     if isinstance(det, dict):
                         nilai_invoice = _resolve_nilai_invoice(det)
                         st = (det.get("statusName") or "").upper()
-                        status_lunas = ("LUNAS" in st or "PAID" in st or "CLOSE" in st)
+                        status_lunas = _status_lunas(st)
                         cust = _resolve_customer_name(det)
                         tgl = det.get("transDate") or ""
                         for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
@@ -7325,7 +7340,7 @@ def debug_metode_bayar():
             params={"fields": "id,number,statusName", "sp.pageSize": 30, "sp.page": 1,
                 "filter.transDate.op": "BETWEEN", "filter.transDate.val[0]": "01/07/2026", "filter.transDate.val[1]": "31/07/2026"}, timeout=15)
         lst = r.json().get("d", [])
-        lunas = [x for x in lst if isinstance(x, dict) and "LUNAS" in (x.get("statusName") or "").upper()][:3]
+        lunas = [x for x in lst if isinstance(x, dict) and _status_lunas(x.get("statusName"))][:3]
         hasil = []
         for inv in lunas:
             r2 = requests.get(f"{h}/accurate/api/sales-invoice/detail.do", headers=accurate_headers(),
@@ -7797,7 +7812,7 @@ def _notif_belum_bayar_bukti(target_ids=None):
                 for inv in data.get("d", []):
                     if not isinstance(inv, dict): continue
                     status = (inv.get("statusName") or "").upper()
-                    if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                    if _status_lunas(status):
                         nomor = (inv.get("number") or "").strip()
                         if nomor: lunas_list.append({"id": inv.get("id"), "number": nomor})
                 sp = data.get("sp", {})
@@ -8127,7 +8142,7 @@ def _hitung_piutang_bukti_rows():
             for inv in data.get("d", []):
                 if not isinstance(inv, dict): continue
                 status = (inv.get("statusName") or "").upper()
-                if "LUNAS" in status or "PAID" in status or "CLOSE" in status:
+                if _status_lunas(status):
                     nomor = (inv.get("number") or "").strip()
                     if nomor: lunas_list.append({"id": inv.get("id"), "number": nomor})
             sp = data.get("sp", {})
@@ -8439,7 +8454,7 @@ def route_debug_why():
         sales = _resolve_sales_name(detail)
         tgl = detail.get("transDate") or ""
         status = (detail.get("statusName") or "")
-        is_lunas = any(k in status.upper() for k in ("LUNAS", "PAID", "CLOSE"))
+        is_lunas = _status_lunas(status)
         # bulan key
         bln_key = None
         import datetime as _dt
